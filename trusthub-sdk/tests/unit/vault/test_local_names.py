@@ -127,3 +127,20 @@ def test_patterns_alone_leave_unlisted_names_visible() -> None:
     cleaned = tokenizer.tokenize_text(text)
     assert TOKEN.sub(lambda match: match[1], cleaned) == "Please ask PERSON about ORG."
     assert TOKEN.sub(lambda match: vault.value_of(match[0]) or match[0], cleaned) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("From: anri kopp\nTo: lina avra\nCc: ruo na", ["anri kopp", "lina avra", "ruo na"]),
+        ("please book lio raval for tomorrow", ["lio raval"]),
+        ("Lyran | Niko\nReno | Tamara", ["Lyran", "Niko", "Reno", "Tamara"]),
+        ("PAX: HEDLUND/LEIKA", ["HEDLUND/LEIKA"]),
+        ("next of kin: penni lang", ["penni lang"]),
+        ("May I see your ID?", []),
+        ("Please send the order to the address on file.", []),
+        ("Tell the next visitor to wait until noon.", []),
+    ],
+)
+def test_travel_records_and_conversation(text: str, expected: list[str]) -> None:
+    assert [value for _, value in names(text)] == expected

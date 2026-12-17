@@ -23,12 +23,10 @@ def _terms(words: str) -> frozenset[str]:
     return frozenset(words.split())
 
 
-_PARTICLES = _terms(
-    "al ben bin da de del della den der di do dos du el en la le van von"
-)
+_PARTICLES = _terms("al ben bin da de del della den der di do dos du e el en la le van von")
 _ENDINGS = _terms(
     """ab ag bv co corp corporation fz-llc gmbh inc incorporated kg lda limited llc llp lp ltd
-    nv oy plc pllc pty pvt sa sarl sas srl sro"""
+    kk nv oy plc pllc pty pvt sa sarl sas spa srl sro"""
 )
 _BUSINESS = _ENDINGS | _terms(
     """agency associates bank brewing brothers bros capital care clinic company consulting
@@ -39,46 +37,54 @@ _BUSINESS = _ENDINGS | _terms(
 )
 # These are frequent boundaries of proper names in notes, dates and form fields.
 _BOUNDARY = _terms(
-    """a about after all am an and any are as at before but by can could do for from he her here
-    him his how i if in is it its me my no not of on or our out please re she so that the their
-    there they this to up us v versus vs was we what when where which who why will with would
-    im i'm i’m i've i’ve we'll we’ll you'll you’ll we're we’re he's she's they’re they're
-    yes you your dear hello hi hey regards thanks thank best sincerely good morning evening
-    mon monday tue tuesday wed wednesday thu thursday fri friday sat saturday sun sunday
-    jan january feb february mar march apr april may jun june jul july aug august sep sept
-    september oct october nov november dec december pm today tomorrow yesterday
-    account acct action address admin age agent agreement amount applicant application approved
-    authorization bank benefit birth born bug build business callback caller card case category
-    change child children city claim claimant client code comment company confidential consent
-    contact contract counsel county court credit cust customer date debtor defendant delivery
-    department description details dob document driver due email employee employer error exhibit
-    fax field file first form full given guest hold holder id information insurance invoice issue
-    last legal letter line loan location log login mail manager medical member message minor
-    mobile mr mrs ms mx name new note notes number office old order other owner passport patient
-    payment period personal phone plaintiff plan policy program property public reason recipient
-    ref reference release report request requester required respondent service signature signed
-    social source ssn staff start state status steps subject summary supplier support team text
-    ticket time total tracking transfer trial type update user vendor visitor witness worker zip
-    assistant attorney beneficiary clerk complainant doctor family father husband mother nurse
-    parent provider sister wife bot check decision district docket estimated
-    general household intake meeting part permanent rates sales self standard
-    security senior terms victim volume wire
-    cliente find forward inform meet notify reach null true false none
-    dr prof judge officer mrn ein iban bic tin"""
+    """a about account acct action address admin after afternoon age agent agreement all am
+    amount an and any applicant application approved apr april are area as assistant
+    associated at attorney aug august authorization available bank before beneficiary benefit
+    best bic birth booking born bot bug build business but by callback caller can card case
+    category change check child children city claim claimant class clerk client cliente code
+    comment companion company complainant confidential confirmation consent contact contract
+    copy cost could counsel county court credit cust customer date dear debtor dec december
+    decision defendant delivery department deputy description details district do dob docket
+    doctor document dr driver due ein email employee employer error escort estimated evening
+    exhibit external false family father fax feb february fee field file find first for form
+    forward fri friday from full general given good guest he he's hello her here hey hi him
+    his hold holder host household how husband i i'm i've iban id if im in incoming inform
+    information insurance intake interpreter invoice is issue it its i’m i’ve jan january job
+    judge jul july jun june kin label last later legal letter line loan location log login
+    mail manager mar march may me medical meet meeting member message minor mobile mon monday
+    morning mother mr mrn mrs ms mx my name new next no none not note notes notify nov
+    november null number nurse oct october of office officer old on or order other our out
+    outgoing owner parent part passengers passport patient payment payroll period permanent
+    person personal phone plaintiff plan please pm policy position price prof program property
+    provider public pupil quote rates re reach reason received recipient ref reference regards
+    release report request requester required respondent return rider sales sat saturday
+    security self senior sep sept september service she she's shift signature signed signer
+    sincerely sister so social source sponsor ssn staff standard start state status steps
+    subject summary sun sunday supervisor supplier support surname team terms text thank
+    thanks that the their there they they're they’re this thu thursday ticket time tin to
+    today tomorrow total tracking transfer travelers trial true tue tuesday type unit up
+    update us user v value vendor versus victim visitor volume vs was we we'll we're wed
+    wednesday we’ll we’re what when where which who why wife will wire with witness worker
+    workers would yes yesterday you you'll your you’ll zip"""
 )
 # In uncapitalized speech a verb or number often tells us where to stop.
 _SPEECH = _terms(
-    """again also asking asked back been being call called calling came checking currently did
-    doing eight else every five following four gave get going got guy had has have having help
-    hes into just left looking lost made moved need needs nine now off oh ok one only per ready
-    really received removed reported reports right said saw say says see send sent seven since
-    six sorry spelled states still sure tell ten thats then three told trying two unable under
-    above asks be below between day days done even exactly limit long master mismatch more
-    moving num online put review shall showing till until very wait
-    weekend well window yep yet
-    verified want wanted wants went were withheld without work working writing wrote
-    year zero"""
+    """above adult again almost also amend anonymous anymore approval asked asking asks attached
+    back be become been being below between call called calling came center changed charges
+    checking collect complete currently day days did does doing done dont earlier eight else
+    ends established even every exactly extension five following found four gave get going got
+    guy had half has have having held help hes into item just late left limit listed long
+    looking lost made master mismatch missing more move moved moving national need needs never
+    nine nobody now num occurred off oh ok once one online only over paid paperwork past per
+    previous prompted put ready really receipt recent reception removed reported reports
+    review right room said same saved saw say says see seen send sent seven shall showing
+    since six somebody somehow someone something soon sorry spelled statement states stay
+    stepdad still stop such sure tell ten thats them then thread three till told travel trying
+    two unable under unknown until urgent valid verification verified very visited wait
+    waiting want wanted wants week weekend well went were window withheld within without work
+    working worksheet writing wrote year yep yet zero"""
 )
+_STOP = _BOUNDARY | _SPEECH
 _STREET = _terms(
     """avenue ave blvd boulevard circle court ct drive dr lane ln pkwy place pl rd road
     st street way"""
@@ -86,41 +92,56 @@ _STREET = _terms(
 
 _ROLE = re.compile(
     r"\b(?:adjuster|agent|applicant|assistant|aunt|attorney|beneficiary|boss|brother|caller|"
-    r"caregiver|child|children|claimant|client|colleague|contact|counsel|customer|dad|daughter|"
+    r"caregiver|child|children|claimant|client|colleague|companion|contact(?: person)?|"
+    r"counsel|customer|dad|daughter|deputy|emergency|escort|interpreter|next of kin|nickname|"
+    r"benefactor|coordinator|delegate|travell?er|author|host|purchaser|sponsor|managing partner|"
     r"defendant|dependent|director|doctor|driver|employee|father|friend|guardian|guest|holder|"
     r"husband|guy|kid|lawyer|lead|manager|member|mom|mother|neighbou?r|nephew|niece|nurse|owner|"
     r"parent|partner|passenger|patient|plaintiff|pt|recipient|rep|resident|respondent|sister|"
-    r"son|spouse|staff|tenant|uncle|visitor|wife|witness(?:es)?|worker)s?(?:[- ]in[- ]law)?"
-    r"(?: is| are| was)?[ ,:=\-]+$", re.I,
+    r"pupil|rider|son|spouse|staff|supervisor|tenant|uncle|visitor|wife|witness(?:es)?|worker)s?"
+    r"(?:[- ]in[- ]law)?"
+    r"(?: is| are| was)?[ \t,/:=|\-]+$", re.I,
 )
 _INTRO = re.compile(
-    r"\b(?:(?:(?:first|last|given|family|full|sur|fore|[fl])?names?|given|family|signed|"
+    r"\b(?:(?:(?:first|last|given|family|full|sur|fore|[fl])?[ _]?names?|given|family|signed|"
     r"cardholder|attn|pt|pax|payee|holder|mr|mrs|ms|mx|miss|dr|prof|ofc|sgt)"
     r"(?: on (?:the )?(?:card|file|it))?(?: is| as| was)?[ \t.:=|>'\"\[\-]+|"
     r"(?:i['’]?m|i am|this is|its|it['’]s|me llamo|je m'appelle|named|goes by|ask for|"
-    r"hi|hey|hello|hi this|hey this|dear this|soy|called|he['’]?s|she['’]?s|my name['’]s|"
-    r"(?:message|text|msg) from|(?:your )?name\?\s*>?)[ ,]+)$", re.I,
+    r"hi|hey|hello|hi this|hey this|dear this|soy|signé|responsable|called|"
+    r"he['’]?s|she['’]?s|my name['’]s|"
+    r"(?:message|text|msg) from|(?:your )?name\?\s*>?|name['’]s|(?:know|known) (?:me )?as|"
+    r"(?:card|form) says|de parte de|on behalf of|signed by|handled by|c/o)[ ,]+|"
+    r"(?:from|to|cc|bcc|sender|reply-to|recipient|author|attention)[ \t]*[:=][ \t]+|"
+    r"(?:regards|thanks|sincerely|cheers|signed)[,\s]+)$", re.I,
 )
 _ORGANIZATION = re.compile(
-    r"\b(?:company|corporation|supplier|vendor|employer|firm|organisation|organization|business|"
-    r"contractor|merchant|dba|trading as|works? (?:at|for)|employed by|work(?= *[:=-])|"
-    r"(?:sold|bill|ship|remit) to|(?:lawyer|attorney|agent|rep) (?:is )?at)"
+    r"\b(?:company|corporation|supplier|vendor|employer|firm|org|organisation|organization|"
+    r"business|contractor|merchant|dba|trading as|works? (?:at|for)|employed by|work(?= *[:=-])|"
+    r"(?:sold|bill|ship|remit|pay) to|(?:lawyer|attorney|agent|rep) (?:is )?at)"
     r"(?: name)?(?: is)?[ \t:=|\-]+$", re.I,
 )
+_SPEAKING = re.compile(
+    r"\b(?:ask|tell|call|book|email|talk to|spoke (?:to|with)|met with|addressed to|care of|"
+    r"left with|looking for|cc|contact for|in touch with|"
+    r"asked for|that would be|lives with|handled by|attention|am|between|visit|answer from|"
+    r"(?:my |our )?(?:rep|sister|brother|father|mother|manager)|"
+    r"represented by|assigned to|forward to|handed to|cared for|w/)[ ,]+$", re.I,
+)
+_LINK = re.compile(r"\b(?:and|or|for|from|by|on|to|with|at|of|is|about|was|via) +$", re.I)
 _VERB = re.compile(
-    r"\s+(?:agreed|asked|called|came|can|could|couldn't|did|gave|had|has|is|left|lives|"
-    r"moved|needs|paid|reports|said|says|sent|signed|told|wants|was|will|wrote)\b", re.I,
+    r"\s+(?:agreed|asked|call|called|came|can|could|couldn't|did|gave|had|has|is|left|lives|"
+    r"handled|moved|needs|paid|reports|said|says|sent|signed|told|wants|was|will|wrote)\b", re.I,
 )
 _REFERENCE = re.compile(
     r"\b(?:called|contact|dear|except|for|from|hello|hey|hi|met|saw|spoke to|tell|told|"
-    r"says|said|to|with|w/|and|regards|thanks|thank you|best|sincerely|cheers|gracias|groet|"
-    r"are you)[ ,\n]+$", re.I,
+    r"says|said|to|with|w/|and|cc|can|could|copy|welcome|regards|thanks|thank you|best|"
+    r"sincerely|cheers|gracias|groet|are you)[ ,\n]+$", re.I,
 )
 _INVERTED = re.compile(r"""(?:["“]|[|;:=\t] *|\b(?:name|last|patient|client) +)$""", re.I)
 _CHAT = re.compile(r"(?:\n|^)(?:[-*>] |\[\d[^\]\n]{0,20}\] )?$")
 _NUMERIC_ROW = re.compile(r"(?:\d|[=:\t;|/]) *$")
 _LOWER_ROLE = re.compile(
-    r"(?:\b(?:is|as|are|pt|wife|husband|mom|dad|at|employed by|dba)|[:=-])[ \t]+$", re.I,
+    r"(?:\b(?:is|as|are|pt|wife|husband|mom|dad|at|for|employed by|dba) |[:=/|\-][ \t]*)$", re.I,
 )
 _SIGNATURE = re.compile(r"(?:^|\n)[-—] $")
 _OPPONENT = re.compile(r"\b(?:v|vs|versus)\.? +$", re.I)
@@ -158,6 +179,8 @@ def _words(text: str) -> list[_Word]:
 
 
 def _joined(previous: _Word, word: _Word, gap: str, *, inverted: bool) -> bool:
+    if gap == "/" and len(previous.text) > 2 and len(word.text) > 2:
+        return previous.text.isupper() and word.text.isupper()
     if len(gap) > 3:
         return False
     if gap.startswith(".") and (
@@ -194,9 +217,10 @@ def _span(text: str, words: list[_Word], index: int, company: bool) -> int:
         if not word.capital and first.capital and word.key not in _ENDINGS:
             break
         if (
-            (word.key in _BOUNDARY or word.key in _SPEECH)
+            word.key in _STOP
             and word.key not in _BUSINESS
             and not (len(word.text) == 1 and word.capital)
+            and not (word.key in {"may", "june", "august"} and not first.capital)
         ):
             break
         if (
@@ -214,14 +238,19 @@ def _single(word: _Word, before: str, after: str) -> bool:
     """Look for a column, addressee, speaker or signature around a single word."""
     if re.match(r"[ \t]*\|", after) and re.search(r"(^|[\n|]) *$", before):
         return len(word.text) > (3 if word.text.isupper() else 2)
+    if before.endswith(("|", "| ")) and (not after or after[0] in " |\n"):
+        return True
     if word.text.isupper():
+        if len(word.text) <= 3:
+            return False
         return bool(
-            len(word.text) >= 4
-            and before.endswith((";", ","))
-            and after.startswith((";", ","))
+            (before.endswith((";", ",")) and after.startswith((";", ",")))
+            or (before.isupper() and (_REFERENCE.search(before) or _VERB.match(after)))
         )
     return bool(
         _REFERENCE.search(before)
+        or re.match(r" (?:and|or)\s+[A-Z]", after, re.I)
+        or before.endswith(("— ", "– "))
         or _VERB.match(after)
         or re.match(r"\s*\(\d|['’]s\b| +\d\d?:\d\d\b", after)
         or re.search(r"\d\d:\d\d[ \]]+$", before)
@@ -235,7 +264,7 @@ def _single(word: _Word, before: str, after: str) -> bool:
 def _likely(
     first: _Word, last: _Word, before: str, after: str, speakers: set[str], company: bool
 ) -> bool:
-    if last.key in _STREET or (first is last and len(first.text) < 2):
+    if last.key in _STREET or (first is last and (first.key == "home" or len(first.text) < 2)):
         return False
     if (
         _PRONOUN.search(before) and not first.capital
@@ -244,17 +273,34 @@ def _likely(
         return False
     if _FIELD_KEY.match(after) and before.endswith(('"', "'")):
         return False
-    if _DEPARTMENT.match(after):
+    if _DEPARTMENT.match(after) or (_VERB.match(after) and _REFERENCE.search(before)):
         return True
     if company or _INTRO.search(before) or _OPPONENT.search(before) or _VERSUS.match(after):
         return True
-    if _ROLE.search(before) and (first.capital or _LOWER_ROLE.search(before)):
+    adjacent = before.rsplit("\n", 1)[-1][-32:] + after.split("\n", 1)[0][:18]
+    if _ROLE.search(before) and (
+        first.capital or _LOWER_ROLE.search(before) or adjacent.islower() and first is not last
+    ):
         return True
     if _CHAT.search(before) and after.startswith(": ") and (
         before.endswith(("] ", "- ")) or first.key in speakers or len(last.text) == 1
     ):
         return True
     if not first.capital:
+        # A preposition alone is a weak clue. Reserve it for uncased speech.
+        if before.endswith(("|", "| ")) and after.startswith(("|", "\n")):
+            return len(first.text) > 2
+        if adjacent.islower() and (
+            _SPEAKING.search(before)
+            or (first is not last and _VERB.match(after) and before.endswith((". ", "\n")))
+            or before.endswith(("— ", "– ", " + "))
+            or (
+                first is not last and _LINK.search(before)
+                and len(last.text) >= 2 and len(first.text) != 2
+                and not first.key.endswith(("ed", "ing", "ly"))
+            )
+        ):
+            return True
         if not after.strip() and (_SIGNATURE.search(before) or len(last.text) == 1):
             return True
         return (
@@ -262,7 +308,11 @@ def _likely(
             and len(first.text) > 5 and before.endswith((", ", "\n"))
         )
     if first is last:
-        return _single(first, before, after)
+        return _single(first, before, after) or bool(
+            first.text.isupper() and _SPEAKING.search(before)
+        )
+    if len(first.text) == 1 and _LINK.search(before):
+        return True
     # A row of capitals alone can be a heading. Look for an actual record.
     if first.text.isupper() and last.text.isupper() and last.key not in _ENDINGS:
         if not _NUMERIC_ROW.search(before) and len(first.text) < 4 and len(last.text) < 6:
@@ -290,6 +340,7 @@ class LocalNameResolver:
 
     def find(self, text: str) -> Iterable[Finding]:
         words = _words(text)
+        # Repeated keys at line starts can be speakers in an uncased chat.
         counts = Counter(m[1].casefold() for m in re.finditer(r"(?m)^([^\W\d_]+): ", text))
         speakers = {k for k, n in counts.items() if n > 1}
         last_name_end = -1
@@ -298,10 +349,14 @@ class LocalNameResolver:
             first = words[i]
             i += 1
             before = text[max(0, first.start - 72):first.start]
-            if first.key in _BOUNDARY or first.key in _SPEECH:
+            if first.key in _STOP:
                 initial = len(first.text) == 1 and text.startswith(".", first.end)
                 field = before.endswith((",", "|", ";")) and first.text.istitle()
-                named = first.key in {"may", "will", "june", "august"} and _INTRO.search(before)
+                named = (
+                    first.key in {"may", "will", "jun", "june", "august", "new"}
+                    and i < len(words) and len(words[i].text) > 1 and words[i].capital
+                    and text[first.end:words[i].start] == " "
+                )
                 institution = first.key in _BUSINESS and text.startswith(" of ", first.end)
                 if not first.capital or not (initial or field or named or institution):
                     continue
