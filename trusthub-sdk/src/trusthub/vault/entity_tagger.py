@@ -62,7 +62,11 @@ _HINT = re.compile(
     r"|offer\w*|compensation|deduct\w*|damages?|authority|fees?|counteroffers?|legal|injur\w*"
     r"|negotiat\w*|insurer|dismissal)\b"
 )
-_BIRTH = re.compile(r"(?i)\b(?:birth|born|dob|birthdays?|birthdate)\b")
+_BIRTH = re.compile(r"(?i)\b(?:birth|born|dob|birthdays?|birthdate|bday)\b")
+_UNLABELLED_DATE = re.compile(
+    r"(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./](?:\d{2}|\d{4}))"
+)
+_FIELD_EDGE = re.compile(r"(?:[,;|\t(\[]| {2,})[ \t]*$")
 _REFERENCE = re.compile(
     r"(?i)\b(?:id|identifi\w*|docket|case|account|acct|passport|social|ssn\w*|record|ref(?:erence)?"
     r"|license|insured|bank|codes?|number|routing|client|employee|plaintiff|driver|patient"
@@ -95,6 +99,10 @@ def _paragraphs(text: str) -> Iterator[tuple[int, str]]:
         if start < end:
             yield start, text[start:end]
         start = after
+
+
+_POSTAL = re.compile(r"[,^ \t]+[A-Z]{2}[ \t^]+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)\b")
+_UNIT = re.compile(r"(?i)\b(?:unit|apt|suite|flat)\.?[ \t]+#?(?:[a-z]|[a-z]?\d[\w-]{0,7}),[ \t]*$")
 
 
 _JOIN = re.compile(
@@ -142,6 +150,13 @@ def _span(text: str, a: int, b: int, kind: str) -> Finding | None:
         return None
     if kind in ("PERSON", "ORG"):
         b = _tail(text, b, kind)
+    elif kind == "ADDRESS":
+        # A street or city tag may leave an adjacent unit or region exposed.
+        prefix = max(a - 24, 0)
+        if unit := _UNIT.search(text, prefix, a):
+            a = unit.start()
+        if postal := _POSTAL.match(text, b):
+            b = postal.end()
     if b - a < 3 and kind not in ("PERSON", "ORG", "SECRET"):
         return None
     return Finding(a, b, kind, "local-tagger")
@@ -181,8 +196,19 @@ def _entities(text: str, tokens: Iterable[_Token]) -> Iterator[Finding]:
         yield found
 
 
-# A pasted table inside prose has no CSV file extension. Infer only columns
-# whose header the SDK would already recognize in a standalone document.
+_SSN_SUFFIX = re.compile(r"(?i)\bssn[ _-]?(?:last[ _-]?)?4\b[ \t:=#-]{1,6}(\d{4})\b")
+# The SDK recognizes compact VAT IDs. Keep the country prefix with digits
+# when the source uses spaces as grouping separators in a tax record.
+_TAX_RECORD = re.compile(r"(?i)\b(?:vat|tax|ust|tva|btw)\b")
+_VAT = re.compile(
+    r"\b(?:ATU|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|GB|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)"
+    r"[ \t]+(?:\d{8,12}|\d{3}(?:[ .]\d{3}){2,3}|\d(?: \d){7,11})\b"
+)
+_DATE_PREFIX = re.compile(r"\d{4}-\d\d-\d\d[Tt]\d\d:\d\d")
+_HOUR = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?")
+
+# A pasted table inside prose has no CSV file extension. Keep the SDK's header
+# classifications and also recognize explicitly labelled staff numbers.
 _CELLS = re.compile(r'"(?:[^"]|"")*"|[^,;\t|"\r\n]+|[,;\t|]')
 _HEADER = re.compile(r"[^\W\d][\w .()/-]{0,62}")
 
@@ -200,12 +226,29 @@ def _cells(line: str, separator: str) -> list[tuple[int, int]]:
     return [*cells, (start, end)] if end == len(line) else []
 
 
+_STAFF_ID = re.compile(r"(?i)(?:employee|staff|emp)[ _-]*(?:id|no|number|num)")
+_TABLE_RULE = re.compile(r"[ \t:|+-]+")
+
+
+def _column_type(header: str, kind: str | None) -> str | None:
+    return "OTHERID" if kind is None and _STAFF_ID.fullmatch(header) else kind
+
+
 def _columns(text: str) -> Iterator[Finding]:
     fields = FieldNameResolver()
     columns: list[str | None] = []
     sep = ""
     for row in re.finditer(r"[^\r\n]+|(?:\r?\n){2,}", text):
         line = row.group()
+        # A Markdown alignment row or SQL horizontal rule carries no values.
+        if (
+            columns
+            and sep == "|"
+            and "-" in line
+            and line.count("+") + line.count("|") + 1 == len(columns)
+            and _TABLE_RULE.fullmatch(line)
+        ):
+            continue
         cells = _cells(line, sep) if columns else []
         if columns and len(cells) == len(columns):
             for (a, b), kind in zip(cells, columns, strict=True):
@@ -223,18 +266,32 @@ def _columns(text: str) -> Iterator[Finding]:
             continue
         cells = _cells(line, sep)
         headers = [line[a:b].strip(' \t"') for a, b in cells]
-        if len(headers) < 2 or not all(_HEADER.fullmatch(h) for h in headers):
+        # Skip the outside pipes for header validation only. Keep the original
+        # cell indices for the offsets used in each subsequent record.
+        names = headers
+        if sep == "|" and names:
+            if not names[0]:
+                names = names[1:]
+            if names and not names[-1]:
+                names = names[:-1]
+        if len(names) < 2 or not all(_HEADER.fullmatch(h) for h in names):
             continue
         paths = ["$[*]." + h.replace(".", " ") for h in headers]
         kinds = fields.classify_fields(paths)
-        if kinds:
-            columns = [kinds.get(p) for p in paths]
+        columns = [_column_type(h, kinds.get(p)) for h, p in zip(headers, paths, strict=True)]
+        if not any(columns):
+            columns = []
 
 
 def _other_values(text: str, kinds: set[str]) -> Iterator[Finding]:
     # Cover reference codes in exports and amounts in private correspondence.
     # Don't apply the SDK's broadest number and date rules to every document.
     yield from _columns(text)
+    for m in _SSN_SUFFIX.finditer(text):
+        yield Finding(*m.span(1), "SSN", "local-tagger-suffix")
+    if _TAX_RECORD.search(text) or "TAXID" in kinds:
+        for m in _VAT.finditer(text):
+            yield Finding(*m.span(), "TAXID", "local-tagger-tax")
     personal = "PERSON" in kinds or bool(_REFERENCE.search(text))
     financial = _HINT.search(text)
     for f in _HINTED.find(text):
@@ -243,14 +300,21 @@ def _other_values(text: str, kinds: set[str]) -> Iterator[Finding]:
             if financial:
                 yield f
         elif f.kind == "DATE":
-            # A row in an identity document often omits the birth-date label.
-            if _BIRTH.search(text[max(f.start - 70, 0) : f.start]) or (
-                "GOVID" in kinds and "PERSON" in kinds and _DATE.fullmatch(value)
+            # Accept a date without a birth label as a separate identity field.
+            # A person and ID elsewhere in prose do not make every date private.
+            if _BIRTH.search(text[max(f.start - 96, 0) : f.start]) or (
+                "PERSON" in kinds
+                and ("GOVID" in kinds or "OTHERID" in kinds)
+                and _UNLABELLED_DATE.fullmatch(value)
+                and _FIELD_EDGE.search(text[max(f.start - 10, 0) : f.start])
             ):
                 yield f
         elif f.kind == "CARDINFO" and (personal or "CARD" in kinds):
             yield f
         elif f.kind == "NUMBER" and not _DATE.fullmatch(value):
+            # Strict number patterns can take part of an ordinary timestamp.
+            if _HOUR.fullmatch(value) or _DATE_PREFIX.match(text, f.start):
+                continue
             digits = sum(c.isdigit() for c in value)
             if f.rule == "any-spoken-number":
                 yield f

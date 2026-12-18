@@ -69,9 +69,16 @@ failure. Sending the original text as a fallback would defeat the vault.
   person tags by 10 and organization tags by 100 before choosing the highest
   score. These are development choices on synthetic A–D data. Weights of the
   network itself are unchanged. Extra ordinary words can be hidden.
-- A tagged name can extend to nearby capitalized words on its line. Dates, amounts
-  and short numbers use context. A pasted table with a recognized header can
-  supply field types. For files, prefer the existing CSV or structured input support.
+- A tagged name can extend to nearby capitalized words on its line. A tagged
+  address can include an adjacent unit, region and postal code. Tax records
+  can include a space between a VAT country prefix and the number.
+- Dates, amounts and short numbers use context. Without a birth label, the
+  extra date rule looks for a separate numeric field in a record containing
+  a person and an identifier. A birth date embedded in prose can still be missed.
+- In pasted tables, the resolver recognizes the SDK's field names and staff
+  numbers. It keeps column positions through Markdown and SQL table rules.
+  Inconsistent quoting or a change of row width can end a table early.
+  For files, prefer the existing CSV or structured input support.
 - Added words in the same paragraph can still affect a prediction. A broken-up
   name, unfamiliar script, incomplete address or unlabelled identifier can be
   missed or partly exposed. The benchmark counts a value as hidden when the

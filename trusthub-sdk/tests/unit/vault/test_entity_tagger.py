@@ -159,6 +159,57 @@ def test_unlabelled_numeric_date_in_identity_record_only():
     assert "1984" not in clean and "2029" in clean
 
 
+def test_activity_dates_and_times_are_not_unlabelled_identity_fields():
+    class Record(Stub):
+        def _windows(self, block):
+            yield [(0, 4, "B-PERSON"), (6, 14, "B-PASSPORT")]
+
+    record = "Fenn, ZY700013, 03/09/1984\nMeeting on 28/02/2028 at 17:45."
+    clean = visible(record, Record())
+    assert "1984" not in clean
+    assert "28/02/2028 at 17:45" in clean
+    assert "2024-06-11T12:15:27" in visible("Oriole logged 2024-06-11T12:15:27", Stub())
+
+
+def test_short_fields_keep_their_labels_and_hide_the_value():
+    text = "SSN_4: 9835. Taxes and VAT codes\nDE 482 555 391\n"
+    clean = visible(text, Stub())
+    assert "SSN_4" in clean and "9835" not in clean and "DE" not in clean
+    assert "IT" in visible("IT 00998877", Stub())
+
+
+@pytest.mark.parametrize("detail", ["exp 06/28 15:10", "expiry 08/29", "CVV 2013"])
+def test_card_details_still_hidden(detail):
+    clean = visible("Oriole, card " + detail, Stub())
+    assert detail.split()[1] not in clean
+
+
+@pytest.mark.parametrize("postal", ["MT 59001", "WI 53333-4201", "BC V8W 2A4"])
+def test_address_unit_and_postal_area(postal):
+    record = f"Deliver to Suite 14B, 8 Ash Road, {postal} today."
+    hits = list(Stub("8 Ash Road", "B-STREET_ADDRESS").find(record))
+    assert record[hits[0].start : hits[0].end] == f"Suite 14B, 8 Ash Road, {postal}"
+    assert not list(Stub().find("Suite 14B, MT 59001"))
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "staff_no | shift\n---------+-------\nQ17      | evening",
+        "| emp id | shift |\n| :--- | ---: |\n| Q17 | evening |",
+        "staffNumber;shift\nQ17;evening",
+    ],
+)
+def test_pasted_identifiers_keep_column_positions(table):
+    clean = visible(table + "\n\nQ17A | daytime", Stub())
+    assert "Q17" not in clean.split("\n\n")[0]
+    assert "evening" in clean and "Q17A" in clean
+
+
+def test_unbalanced_pipe_header_skipped():
+    assert not list(Stub().find('staff_id | "section\nA15 | East'))
+
+
 def test_field_protocol():
     assert Stub().classify_fields(["$.customer.firstName", "$.status"]) == {
         "$.customer.firstName": "PERSON"
