@@ -90,7 +90,8 @@ _STOP = _BOUNDARY | _SPEECH | _terms(
     """pending declined redacted withheld unspecified unavailable processing rejected
     formerly previously recently info warn warning important notice subtotal overtime
     remaining hourly always look call-back lets here’s here's sign approve reply receive
-    respond agree accept take takes took query"""
+    respond agree accept take takes took query whenever anytime asap whether twice logged
+    should offline everybody unassigned immediately"""
 )
 _STREET = _terms(
     """avenue ave blvd boulevard circle court ct drive dr lane ln pkwy place pl rd road
@@ -103,6 +104,7 @@ _ROLE = re.compile(
     r"advisor|adviser|buyer|creditor|cousin|consultant|insured|pharmacist|physician|representative|"
     r"counsel|customer|dad|daughter|deputy|emergency|escort|interpreter|next of kin|nickname|"
     r"benefactor|coordinator|delegate|travell?er|author|host|purchaser|sponsor|managing partner|"
+    r"user|team[- ]?mate|co[- ]?worker|"
     r"defendant|dependent|director|doctor|driver|employee|father|friend|guardian|guest|holder|"
     r"husband|guy|kid|lawyer|lead|manager|member|mom|mother|neighbou?r|nephew|niece|nurse|owner|"
     r"parent|partner|passenger|patient|plaintiff|pt|recipient|rep|resident|respondent|sister|"
@@ -115,6 +117,7 @@ _INTRO = re.compile(
     r"cardholder|attn|pt|pax|payee|holder|mr|mrs|ms|mx|miss|dr|prof|ofc|sgt)"
     r"(?: on (?:the )?(?:card|file|it))?(?: is| as| was)?[ \t.:=|>'\"\[\-]+|"
     r"(?:i['’]?m|i am|this is|its|it['’]s|me llamo|je m'appelle|named|goes by|ask for|"
+    r"call me|(?:re)?assigned to|"
     r"hi|hey|hello|hi this|hey this|dear this|soy|signé|responsable|called|"
     r"good morning|good afternoon|good evening|ask|talk to|tell|spoke to|spoke with|"
     r"he['’]?s|she['’]?s|my name['’]s|"
@@ -127,7 +130,8 @@ _ORGANIZATION = re.compile(
     r"\b(?:company|corporation|supplier|vendor|employer|firm|org|organisation|organization|"
     r"business|contractor|merchant|insurer|dba|trading as|work(?:ed|s)? (?:at|for)|"
     r"employed by|work(?= *[:=-])|workplace|bank,|(?:team|now|formerly) at|"
-    r"(?:sold|bill|ship|remit|pay) to|(?:lawyer|attorney|agent|rep) (?:is )?at)"
+    r"(?:sold|bill|ship|remit|pay|payable) to(?: the order of)?|"
+    r"(?:lawyer|attorney|agent|rep) (?:is )?at)"
     r"(?: name)?(?: is| was)?[ \t:=|–—\-]+$", re.I,
 )
 _SPEAKING = re.compile(
@@ -135,16 +139,22 @@ _SPEAKING = re.compile(
     r"left with|looking for|cc|contact for|in touch with|"
     r"asked for|that would be|lives with|handled by|attention|am|between|visit|answer from|"
     r"(?:my |our )?(?:rep|sister|brother|father|mother|manager)|"
-    r"represented by|assigned to|forward to|handed to|cared for|w/)[ ,]+$", re.I,
+    r"represented by|forward to|handed to|cared for|w/)[ ,]+$", re.I,
 )
 _LINK = re.compile(r"\b(?:and|or|for|from|by|on|to|with|at|of|is|about|was|via) +$", re.I)
 _VERB = re.compile(
     r"\s+(?:agreed|asked|call|called|came|can|could|couldn't|did|gave|had|has|is|left|lives|"
     r"handled|moved|needs|paid|reports|replied|replies|responded|said|says|sent|signed|told|"
-    r"wants|was|will|would|wrote)\b", re.I,
+    r"wants|was|will|would|wrote|works|worked|speaking)\b", re.I,
+)
+# "May was cold" and "June works for me" usually refer to months.
+# Require stronger evidence for these words outside an explicit introduction.
+_PERSON_ACTION = re.compile(
+    r"\s+(?:asked|called|paid|replied|responded|said|says|sent|signed|told|wrote|"
+    r"work(?:s|ed) (?:at|for) (?!me\b|you\b|us\b|them\b))\b", re.I,
 )
 _REFERENCE = re.compile(
-    r"\b(?:called|contact|dear|except|for|from|hello|hey|hi|met|saw|spoke to|tell|told|"
+    r"\b(?:call|called|contact|dear|except|for|from|hello|hey|hi|met|saw|spoke to|tell|told|"
     r"says|said|to|with|w/|and|cc|can|could|copy|welcome|regards|thanks|thank you|best|"
     r"sincerely|cheers|gracias|groet|are you)[ ,\n]+$", re.I,
 )
@@ -155,6 +165,9 @@ _LOWER_ROLE = re.compile(
     r"(?:\b(?:is|as|are|pt|wife|husband|mom|dad|at|for|employed by|dba) |[:=/|\-][ \t]*)$", re.I,
 )
 _SIGNATURE = re.compile(r"(?:^|\n)[-—] $")
+_PROPERTY = re.compile(
+    r"\b(?:file|item|product|location|order|street|column|table|label) name[ :=]+$", re.I,
+)
 _OPPONENT = re.compile(r"\b(?:v|vs|versus)\.? +$", re.I)
 _VERSUS = re.compile(r" +(?:v|vs|versus)\.? +\w", re.I)
 _DEPARTMENT = re.compile(
@@ -210,7 +223,7 @@ def _joined(previous: _Word, word: _Word, gap: str, *, inverted: bool) -> bool:
 
 
 def _span(text: str, words: list[_Word], index: int, company: bool) -> int:
-    """Return the index after a possible name. Particles cannot end a name."""
+    """Return the index after a possible name, excluding trailing lowercase particles."""
     first = words[index]
     end = index + 1
     for j in range(end, min(index + 7, len(words))):
@@ -223,6 +236,9 @@ def _span(text: str, words: list[_Word], index: int, company: bool) -> int:
         if not _joined(previous, word, text[previous.end:word.start], inverted=invert):
             break
         if word.key in _PARTICLES:
+            # A capitalized particle can also stand alone as a family name.
+            if first.capital and word.capital and len(word.text) > 1:
+                end = j + 1
             continue
         if word.key in {"of", "and", "the"} and (
             company or first.key in _BUSINESS
@@ -234,7 +250,7 @@ def _span(text: str, words: list[_Word], index: int, company: bool) -> int:
         if (
             word.key in _STOP
             and word.key not in _BUSINESS
-            and not (len(word.text) == 1 and word.capital)
+            and not (len(word.text) == 1 and word.capital and word.key != "i")
             and not (word.key in {"may", "june", "august"} and not first.capital)
         ):
             break
@@ -304,6 +320,9 @@ def _likely(
         return True
     if _DEPARTMENT.match(after) or (_VERB.match(after) and _REFERENCE.search(before)):
         return True
+    # A descriptive property is not an introduction (e.g. "file name: ...").
+    if _PROPERTY.search(before):
+        return False
     if company or _INTRO.search(before) or _OPPONENT.search(before) or _VERSUS.match(after):
         return True
     adjacent = before.rsplit("\n", 1)[-1][-32:] + after.split("\n", 1)[0][:18]
@@ -418,7 +437,11 @@ class LocalNameResolver:
                 introduced = (
                     first.key in {"may", "will", "jun", "june", "august", "jan"}
                     and (first.capital or first.key != "will")
-                    and (_INTRO.search(before) or _ROLE.search(before))
+                    and (
+                        _INTRO.search(before) or _ROLE.search(before)
+                        or (first.capital and _PERSON_ACTION.match(text[first.end:first.end + 24]))
+                        or before.casefold().endswith("call ")
+                    )
                 )
                 if not introduced and not (first.capital and (
                     initial or field or named or institution
@@ -430,7 +453,8 @@ class LocalNameResolver:
                 and (first.capital or _LOWER_ROLE.search(before))
             ) or (
                 last_name_end >= 0 and first.start - last_name_end < 10
-                and text[last_name_end:first.start].strip().lower() in {"at", "from", "with"}
+                and text[last_name_end:first.start].removeprefix(",").strip().lower()
+                in {"at", "from", "with"}
             )
             partner = i < len(words) and words[i].key == "and" and bool(_PARTY.search(before))
             j = _span(text, words, i - 1, company or partner)

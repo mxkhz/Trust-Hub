@@ -140,6 +140,21 @@ def test_patterns_alone_leave_unlisted_names_visible() -> None:
         ("May I see your ID?", []),
         ("Please send the order to the address on file.", []),
         ("Tell the next visitor to wait until noon.", []),
+        ("My teammate Nial spoke to our co-worker Eleri.", ["Nial", "Eleri"]),
+        ("Call Will after lunch.", ["Will"]),
+        ("The client is Ana Do.", ["Ana Do"]),
+        ("I am Nella, from ravenco.", ["Nella", "ravenco"]),
+        ("You were reassigned to leah.", ["leah"]),
+        ("Make payable to the order of Pondale.", ["Pondale"]),
+        ("Please call me Nolwenn.", ["Nolwenn"]),
+        ("June works at Redhouse.", ["June", "Redhouse"]),
+        ("May replied.", ["May"]),
+        ("May was colder than February.", []),
+        ("June works for me.", []),
+        ("Please call me immediately.", []),
+        ("Please call me when you arrive.", []),
+        ("Will I receive the invoice?", []),
+        ("The user is logged in.", []),
     ],
 )
 def test_travel_records_and_conversation(text: str, expected: list[str]) -> None:
@@ -178,6 +193,21 @@ def test_travel_records_and_conversation(text: str, expected: list[str]) -> None
         ("Parties:\nduru lomax / jax lomax", [("PERSON", "duru lomax"), ("PERSON", "jax lomax")]),
         ("12:04 rai > still waiting", [("PERSON", "rai")]),
         ("21:44\tsyl\tall good", [("PERSON", "syl")]),
+        (
+            "Attendee Name;Location;Date\nlia;main;Wed\nATTENDEE NAME;location;date\nsu;east;Fri",
+            [("PERSON", "lia"), ("PERSON", "su")],
+        ),
+        ("manager.name,legal employer,id\r\nzy,clove,2", [("PERSON", "zy"), ("ORG", "clove")]),
+        ("<passenger_name>mi do</passenger_name>", [("PERSON", "mi do")]),
+        (
+            '{"secondary contact":"elme","employer.name":"June Ltd."}',
+            [("PERSON", "elme"), ("ORG", "June Ltd.")],
+        ),
+        ("Contact First Name: heba\nContact Last Name: lo", [("PERSON", "heba"), ("PERSON", "lo")]),
+        (
+            'Owner="  teo  "\nCompany: Rain Ltd.\nApproved By: Ellin B.',
+            [("PERSON", "teo"), ("ORG", "Rain Ltd."), ("PERSON", "Ellin B.")],
+        ),
     ],
 )
 def test_name_context_and_exact_offsets(text: str, expected: list[tuple[str, str]]) -> None:
@@ -200,6 +230,13 @@ def test_name_context_and_exact_offsets(text: str, expected: list[tuple[str, str
         'First Name,Last Name\n"bad,quoted',
         "Serial number: AA166\nOrg ID: 152",
         "Please tell me the total.",
+        "File name: revised draft\nProduct name: Orbital Launch",
+        "First Name,Last Name\nFirst Name,Last Name",
+        "owner,assignee,ref\nunassigned,system,C3\nnot set,none,A4",
+        '{"owner":"unassigned","manager":"N/A"}',
+        '{"company":"system","approved_by":"not yet reviewed"}',
+        "Assigned to: the team\nContact: no one",
+        "Owner: to be determined",
         "Member profile\nStatus: closed",
     ],
 )
