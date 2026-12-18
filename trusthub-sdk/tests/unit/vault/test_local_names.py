@@ -144,3 +144,71 @@ def test_patterns_alone_leave_unlisted_names_visible() -> None:
 )
 def test_travel_records_and_conversation(text: str, expected: list[str]) -> None:
     assert [value for _, value in names(text)] == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "employee_id,given_name,surname,company\r\n331,tu,nimo,opaltide\r\n332,jai,bensa,ferawood",
+            [
+                ("PERSON", "tu"), ("PERSON", "nimo"), ("ORG", "opaltide"),
+                ("PERSON", "jai"), ("PERSON", "bensa"), ("ORG", "ferawood"),
+            ],
+        ),
+        (
+            'Contact;Role;Company\n"dunne, ky";clerk;willow press',
+            [("PERSON", "dunne, ky"), ("ORG", "willow press")],
+        ),
+        ("ref\tpayee\torganization\n5\tlu\tP2Q", [("PERSON", "lu"), ("ORG", "P2Q")]),
+        ("Account status,Amount,Name\npaid,20,mélia", [("PERSON", "mélia")]),
+        (
+            '{"name": "céline", "employer": "dulcimer glass"}',
+            [("PERSON", "céline"), ("ORG", "dulcimer glass")],
+        ),
+        ("<given-name>nai</given-name>", [("PERSON", "nai")]),
+        (
+            "firstName=zuni&lastName=tell&companyName=pomar",
+            [("PERSON", "zuni"), ("PERSON", "tell"), ("ORG", "pomar")],
+        ),
+        ("Name: Will", [("PERSON", "Will")]),
+        ("Patient #2\nHILO", [("PERSON", "HILO")]),
+        ("ARLO: Is it here?\nMEL: Still looking.", [("PERSON", "ARLO"), ("PERSON", "MEL")]),
+        ("Did nirra sign today?", [("PERSON", "nirra")]),
+        ("Parties:\nduru lomax / jax lomax", [("PERSON", "duru lomax"), ("PERSON", "jax lomax")]),
+        ("12:04 rai > still waiting", [("PERSON", "rai")]),
+        ("21:44\tsyl\tall good", [("PERSON", "syl")]),
+    ],
+)
+def test_name_context_and_exact_offsets(text: str, expected: list[tuple[str, str]]) -> None:
+    assert names(text) == expected
+    vault = TokenVault()
+    tokenizer = SemanticTokenizer(vault, [LocalNameResolver()])
+    cleaned = tokenizer.tokenize_text(text)
+    assert TOKEN.sub(lambda match: vault.value_of(match[0]) or match[0], cleaned) == text
+    assert all(value not in TOKEN.sub(" ", cleaned) for _, value in expected)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Name: not supplied\nCompany: N/A",
+        "Employee ID\tCustomer ID\tRef\nTT\tLL\t3934",
+        "STATUS: REJECTED\nWARNING: No exceptions.",
+        "The cardholder is unavailable.",
+        "{'name': 'unknown', 'employer': 'pending'}",
+        'First Name,Last Name\n"bad,quoted',
+        "Serial number: AA166\nOrg ID: 152",
+        "Please tell me the total.",
+        "Member profile\nStatus: closed",
+    ],
+)
+def test_field_labels_placeholders_and_prose(text: str) -> None:
+    assert not names(text)
+
+
+def test_field_context_stops_at_blank_lines_and_document_boundaries() -> None:
+    resolver = LocalNameResolver()
+    text = "given_name,org\nky,selco\n\nra,opti"
+    assert [text[f.start:f.end] for f in resolver.find(text)] == ["ky", "selco"]
+    assert not list(resolver.find("hi,there"))

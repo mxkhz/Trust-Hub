@@ -44,7 +44,12 @@ tokenizer = SemanticTokenizer(vault, [PatternResolver(strict=True), LocalNameRes
 text = tokenizer.tokenize_text("Please ask Zola Meiriel about Fernleaf & Farrow.")
 ```
 
-It uses word shapes and nearby cues in English notes, messages and forms. A place or heading
-can look like a person or company. An isolated lowercase name can look like ordinary prose.
-Keep using known values when available. This resolver does not classify fields or change the
-default configuration.
+It uses word shapes and nearby cues in English notes, messages and forms. In pasted records
+it also looks at explicit keys and column headings. For example, in
+`given_name,org\nlu,everpine`, the header distinguishes a person from a company, even though
+both names are lowercase. The original offsets are preserved.
+
+This is a text heuristic. It can miss isolated names and mistake places or headings for names.
+It does not decode escaped strings, percent encoding, or quoted cells that span multiple lines.
+Keep using known values and field resolvers where available. The resolver does not implement
+structured field classification or change the default configuration.

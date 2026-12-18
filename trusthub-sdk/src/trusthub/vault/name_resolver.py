@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from trusthub.vault._name_fields import record_ranges
 from trusthub.vault.resolvers import Finding
 
 # Slice the original text throughout. Case folding the entire document would
@@ -32,7 +33,8 @@ _BUSINESS = _ENDINGS | _terms(
     """agency associates bank brewing brothers bros capital care clinic company consulting
     construction cooperative credit dental design engineering enterprises exchange finance
     financial foundation foods group holdings hospital hotels industries insurance international
-    labs law limited logistics medical parts partners pharmacy school service services solutions
+    academy institute labs law limited logistics medical parts partners pharmacy school
+    service services solutions
     systems technologies technology trading transport trust university works"""
 )
 # These are frequent boundaries of proper names in notes, dates and form fields.
@@ -84,7 +86,12 @@ _SPEECH = _terms(
     waiting want wanted wants week weekend well went were window withheld within without work
     working worksheet writing wrote year yep yet zero"""
 )
-_STOP = _BOUNDARY | _SPEECH
+_STOP = _BOUNDARY | _SPEECH | _terms(
+    """pending declined redacted withheld unspecified unavailable processing rejected
+    formerly previously recently info warn warning important notice subtotal overtime
+    remaining hourly always look call-back lets here’s here's sign approve reply receive
+    respond agree accept take takes took query"""
+)
 _STREET = _terms(
     """avenue ave blvd boulevard circle court ct drive dr lane ln pkwy place pl rd road
     st street way"""
@@ -93,6 +100,7 @@ _STREET = _terms(
 _ROLE = re.compile(
     r"\b(?:adjuster|agent|applicant|assistant|aunt|attorney|beneficiary|boss|brother|caller|"
     r"caregiver|child|children|claimant|client|colleague|companion|contact(?: person)?|"
+    r"advisor|adviser|buyer|creditor|cousin|consultant|insured|pharmacist|physician|representative|"
     r"counsel|customer|dad|daughter|deputy|emergency|escort|interpreter|next of kin|nickname|"
     r"benefactor|coordinator|delegate|travell?er|author|host|purchaser|sponsor|managing partner|"
     r"defendant|dependent|director|doctor|driver|employee|father|friend|guardian|guest|holder|"
@@ -100,7 +108,7 @@ _ROLE = re.compile(
     r"parent|partner|passenger|patient|plaintiff|pt|recipient|rep|resident|respondent|sister|"
     r"pupil|rider|son|spouse|staff|supervisor|tenant|uncle|visitor|wife|witness(?:es)?|worker)s?"
     r"(?:[- ]in[- ]law)?"
-    r"(?: is| are| was)?[ \t,/:=|\-]+$", re.I,
+    r"(?: #?\d{1,2})?(?: is| are| was)?(?:[ \t,/:=|–—\-]+|\r?\n[ \t]*)$", re.I,
 )
 _INTRO = re.compile(
     r"\b(?:(?:(?:first|last|given|family|full|sur|fore|[fl])?[ _]?names?|given|family|signed|"
@@ -108,6 +116,7 @@ _INTRO = re.compile(
     r"(?: on (?:the )?(?:card|file|it))?(?: is| as| was)?[ \t.:=|>'\"\[\-]+|"
     r"(?:i['’]?m|i am|this is|its|it['’]s|me llamo|je m'appelle|named|goes by|ask for|"
     r"hi|hey|hello|hi this|hey this|dear this|soy|signé|responsable|called|"
+    r"good morning|good afternoon|good evening|ask|talk to|tell|spoke to|spoke with|"
     r"he['’]?s|she['’]?s|my name['’]s|"
     r"(?:message|text|msg) from|(?:your )?name\?\s*>?|name['’]s|(?:know|known) (?:me )?as|"
     r"(?:card|form) says|de parte de|on behalf of|signed by|handled by|c/o)[ ,]+|"
@@ -116,9 +125,10 @@ _INTRO = re.compile(
 )
 _ORGANIZATION = re.compile(
     r"\b(?:company|corporation|supplier|vendor|employer|firm|org|organisation|organization|"
-    r"business|contractor|merchant|dba|trading as|works? (?:at|for)|employed by|work(?= *[:=-])|"
+    r"business|contractor|merchant|insurer|dba|trading as|work(?:ed|s)? (?:at|for)|"
+    r"employed by|work(?= *[:=-])|workplace|bank,|(?:team|now|formerly) at|"
     r"(?:sold|bill|ship|remit|pay) to|(?:lawyer|attorney|agent|rep) (?:is )?at)"
-    r"(?: name)?(?: is)?[ \t:=|\-]+$", re.I,
+    r"(?: name)?(?: is| was)?[ \t:=|–—\-]+$", re.I,
 )
 _SPEAKING = re.compile(
     r"\b(?:ask|tell|call|book|email|talk to|spoke (?:to|with)|met with|addressed to|care of|"
@@ -130,7 +140,8 @@ _SPEAKING = re.compile(
 _LINK = re.compile(r"\b(?:and|or|for|from|by|on|to|with|at|of|is|about|was|via) +$", re.I)
 _VERB = re.compile(
     r"\s+(?:agreed|asked|call|called|came|can|could|couldn't|did|gave|had|has|is|left|lives|"
-    r"handled|moved|needs|paid|reports|said|says|sent|signed|told|wants|was|will|wrote)\b", re.I,
+    r"handled|moved|needs|paid|reports|replied|replies|responded|said|says|sent|signed|told|"
+    r"wants|was|will|would|wrote)\b", re.I,
 )
 _REFERENCE = re.compile(
     r"\b(?:called|contact|dear|except|for|from|hello|hey|hi|met|saw|spoke to|tell|told|"
@@ -153,6 +164,10 @@ _DEPARTMENT = re.compile(
 _FIELD_KEY = re.compile(r"""["']?\s*[:=]""")
 _PRONOUN = re.compile(r"\b(?:it['’]?s|he['’]?s|she['’]?s|i am|i['’]?m) $", re.I)
 _PARTY = re.compile(r"\b(?:called|named|dba) $", re.I)
+_TIMESTAMP = re.compile(r"(?:^|\n)[ \t]*\[?\d{1,2}:\d\d(?::\d\d)?\]?[ \t]+(?:[-–—] )?$")
+_QUESTION = re.compile(r"\b(?:does|did|can|will|could|would) $", re.I)
+_ACTION = re.compile(r" (?:call|send|sign|approve|reply|come|receive|respond|agree|accept)\b", re.I)
+_LIST = re.compile(r"\s+(?:and|or)\s+[\w’'-]+\s+(?:can|could|will|would|has|is)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -226,6 +241,8 @@ def _span(text: str, words: list[_Word], index: int, company: bool) -> int:
         if (
             len(word.text) > 1 and word.text.isupper() and not first.text.isupper()
             and word.key not in _ENDINGS and word.key not in {"ii", "iii", "iv"}
+            and not (j == index + 1 and len(word.text) >= 4
+                     and re.match(r"[ \t]*(?:[/\n,;|]|$)", text[word.end:word.end + 12]))
         ):
             break  # field code after a name
         end = j + 1
@@ -271,8 +288,20 @@ def _likely(
         and len(first.text) > 4 and first.text.endswith(("ing", "ed", "ly"))
     ):
         return False
-    if _FIELD_KEY.match(after) and before.endswith(('"', "'")):
+    if _FIELD_KEY.match(after) and (before.endswith(('"', "'")) or (
+        first is last and before.endswith("\n") and first.key not in speakers
+        and len(first.text) > 1
+    )):
         return False
+    if first is last and (
+        (_QUESTION.search(before) and _ACTION.match(after))
+        or (_TIMESTAMP.search(before) and re.match(r"[ \t]*(?:>|:|\t|\r?\n|$)", after))
+        or (before.endswith("<") and after.startswith("> ") and _CHAT.search(before[:-1]))
+        or (before.endswith(", ") and re.match(r", (?:her|his|their) ", after, re.I))
+        or (_LIST.match(after) and before.endswith(" "))
+        or (before.endswith((" and ", " or ")) and _VERB.match(after))
+    ):
+        return True
     if _DEPARTMENT.match(after) or (_VERB.match(after) and _REFERENCE.search(before)):
         return True
     if company or _INTRO.search(before) or _OPPONENT.search(before) or _VERSUS.match(after):
@@ -280,10 +309,16 @@ def _likely(
     adjacent = before.rsplit("\n", 1)[-1][-32:] + after.split("\n", 1)[0][:18]
     if _ROLE.search(before) and (
         first.capital or _LOWER_ROLE.search(before) or adjacent.islower() and first is not last
+        or (first is last and re.match(r"[.?!](?:[ \t]*$|\n)", after))
     ):
         return True
     if _CHAT.search(before) and after.startswith(": ") and (
         before.endswith(("] ", "- ")) or first.key in speakers or len(last.text) == 1
+    ):
+        return True
+    if first is not last and (
+        before.casefold().endswith(" " + last.text.casefold() + " / ")
+        or (after.startswith(" / ") and last.key in after.split("\n")[0].casefold().split()[1:3])
     ):
         return True
     if not first.capital:
@@ -315,6 +350,8 @@ def _likely(
         return True
     # A row of capitals alone can be a heading. Look for an actual record.
     if first.text.isupper() and last.text.isupper() and last.key not in _ENDINGS:
+        if re.match(r" (?:MS|MRS?|DR)\b", after):
+            return True
         if not _NUMERIC_ROW.search(before) and len(first.text) < 4 and len(last.text) < 6:
             return False
         if len(first.text) < 3 and len(last.text) < 4:
@@ -339,10 +376,29 @@ class LocalNameResolver:
         return {}
 
     def find(self, text: str) -> Iterable[Finding]:
+        # A header or an explicit key can disambiguate short, uncased names.
+        ranges = list(record_ranges(text))
+        if not ranges:
+            yield from self._prose(text)
+            return
+        covered = bytearray(len(text))
+        fields = []
+        for start, end, kind in ranges:
+            covered[start:end] = b"\1" * (end - start)
+            if kind:
+                fields.append(Finding(start, end, kind, self.name))
+        fields.extend(f for f in self._prose(text) if 0 in covered[f.start:f.end])
+        yield from sorted(fields, key=lambda f: f.start)
+
+    def _prose(self, text: str) -> Iterable[Finding]:
         words = _words(text)
         # Repeated keys at line starts can be speakers in an uncased chat.
         counts = Counter(m[1].casefold() for m in re.finditer(r"(?m)^([^\W\d_]+): ", text))
         speakers = {k for k, n in counts.items() if n > 1}
+        # In a short transcript each participant may get just one turn.
+        tags = {m[1].casefold() for m in re.finditer(r"(?m)^([A-Z]{2,20}): (?=[^\W\d_])", text)}
+        if len(tags - _STOP) > 1:
+            speakers.update(tags)
         last_name_end = -1
         i = 0
         while i < len(words):
@@ -353,12 +409,20 @@ class LocalNameResolver:
                 initial = len(first.text) == 1 and text.startswith(".", first.end)
                 field = before.endswith((",", "|", ";")) and first.text.istitle()
                 named = (
-                    first.key in {"may", "will", "jun", "june", "august", "new"}
+                    first.key in {"may", "will", "jan", "jun", "june", "august", "new"}
                     and i < len(words) and len(words[i].text) > 1 and words[i].capital
                     and text[first.end:words[i].start] == " "
                 )
                 institution = first.key in _BUSINESS and text.startswith(" of ", first.end)
-                if not first.capital or not (initial or field or named or institution):
+                # A month or modal can also be the name supplied in an introduction.
+                introduced = (
+                    first.key in {"may", "will", "jun", "june", "august", "jan"}
+                    and (first.capital or first.key != "will")
+                    and (_INTRO.search(before) or _ROLE.search(before))
+                )
+                if not introduced and not (first.capital and (
+                    initial or field or named or institution
+                )):
                     continue
             # A speaker will often introduce their affiliation immediately afterwards.
             company = bool(
@@ -372,6 +436,8 @@ class LocalNameResolver:
             j = _span(text, words, i - 1, company or partner)
             last = words[j - 1]
             after = text[last.end:last.end + 55]
+            if first is not last and re.match(r", +attn\b", after, re.I):
+                company = True
             if not _likely(first, last, before, after, speakers, company):
                 continue
             business = (
